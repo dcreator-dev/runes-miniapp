@@ -12,6 +12,7 @@ import { useAuth } from './hooks/useAuth';
 
 function AppContent() {
   const [activeTab, setActiveTab] = useState('divination');
+  const [faceRequest, setFaceRequest] = useState<{ period: number; hour: number } | null>(null);
   const { userId, loading } = useAuth();
   const selfTest = useMemo(() => new URLSearchParams(window.location.search).has('selftest'), []);
 
@@ -46,14 +47,25 @@ function AppContent() {
 
   if (selfTest) return <SelfTest userId={userId} />;
 
+  const openFace = (period: number, hour: number) => {
+    setFaceRequest({ period, hour });
+    setActiveTab('archetype');
+  };
+
   const renderPage = () => {
     switch (activeTab) {
       case 'divination':
         return <Divination userId={userId} />;
       case 'archetype':
-        return <Archetype userId={userId} />;
+        return (
+          <Archetype
+            key={faceRequest ? `face-${faceRequest.period}-${faceRequest.hour}` : 'mine'}
+            userId={userId}
+            initial={faceRequest}
+          />
+        );
       case 'runes':
-        return <Runes />;
+        return <Runes onOpenFace={openFace} />;
       case 'history':
         return <History userId={userId} />;
       default:
@@ -65,7 +77,7 @@ function AppContent() {
     <div className="min-h-screen safe-area-top">
       <AnimatePresence mode="wait">
         <motion.div
-          key={activeTab}
+          key={activeTab + (activeTab === 'archetype' && faceRequest ? `-${faceRequest.period}-${faceRequest.hour}` : '')}
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: -10 }}

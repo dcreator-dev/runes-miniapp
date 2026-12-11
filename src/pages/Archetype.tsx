@@ -1,11 +1,21 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { User, Clock, Calendar, Sparkles, AlertCircle, Gem, Quote, ScrollText } from 'lucide-react';
+import {
+  User, Clock, Calendar, Sparkles, AlertCircle, Gem, Quote, ScrollText,
+  Share2, BookmarkPlus, BookmarkCheck, Check, Loader2,
+} from 'lucide-react';
 import { usePlatform } from '../hooks/usePlatform';
 import { supabase } from '../lib/supabase';
 import { resolvePair, type RuneRow } from '../utils/runeCalendar';
+import { DEC_LABEL, formatPeriod, formatHour } from '../lib/zodiac';
+import { shareText, shareLabel } from '../lib/share';
 
-interface ArchetypeProps { userId: string; }
+interface ArchetypeProps {
+  userId: string;
+  initial?: { period: number; hour: number } | null;
+}
+
+interface StonesRazbor { raw?: string; main?: string[]; decan?: string[]; metals?: string[]; caution?: string[]; }
 
 interface Lik {
   id: number; title: string; description: string;
@@ -19,6 +29,7 @@ interface Lik {
     relationships?: { lines: string[]; stones: string | null };
     professions?: { bloom: string; tight: string };
     nakaz?: string;
+    stones_razbor?: StonesRazbor | null;
   } | null;
   mirror: string | null;
   passphrase: string | null;
@@ -28,8 +39,6 @@ interface Lik {
   decan_ruler: string | null;
   keywords: string[] | null;
 }
-
-const DEC_LABEL: Record<number, string> = { 1: 'первая', 2: 'вторая', 3: 'третья' };
 
 const Section: React.FC<{
   num?: string; title: string; subtitle?: string | null;
@@ -64,7 +73,17 @@ const Section: React.FC<{
   </div>
 );
 
-export const Archetype: React.FC<ArchetypeProps> = () => {
+const StoneGroup: React.FC<{ label: string; items?: string[]; color: string }> = ({ label, items, color }) =>
+  items && items.length > 0 ? (
+    <div className="flex items-start gap-2 flex-wrap">
+      <span className="text-[10px] uppercase tracking-wider font-medium mt-1 w-16 flex-shrink-0" style={{ color: 'var(--tg-theme-hint-color)' }}>{label}</span>
+      {items.map((s) => (
+        <span key={s} className="text-[11px] px-2 py-0.5 rounded-full" style={{ background: `${color}1c`, color, border: `1px solid ${color}44` }}>{s}</span>
+      ))}
+    </div>
+  ) : null;
+
+export const Archetype: React.FC<ArchetypeProps> = ({ userId, initial }) => {
   const platform = usePlatform();
   const [birthDate, setBirthDate] = useState('');
   const [birthTime, setBirthTime] = useState('');
@@ -72,33 +91,24 @@ export const Archetype: React.FC<ArchetypeProps> = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [result, setResult] = useState<{ period: RuneRow; hour: RuneRow; lik: Lik } | null>(null);
+  const [saved, setSaved] = useState<{ date: string; time: string } | null>(null);
+  const [savingBirth, setSavingBirth] = useState(false);
+  const [savedFlash, setSavedFlash] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  const [shareMsg, setShareMsg] = useState('');
 
-  const calculate = async () => {
-    if (!birthDate || !birthTime) {
-      setError('Укажите дату и время рождения');
-      platform.hapticFeedback('rigid');
-      return;
-    }
+  const runCalculate = async (date: string, time: string) => {
     setLoading(true); setError(''); setResult(null);
     try {
       const { data: runes, error: rErr } = await supabase
-        .from('runes')
-        .select('id, name, symbol, period_start, period_end, hour_start');
+        .from('runes').select('id, name, symbol, period_start, period_end, hour_start');
       if (rErr || !runes) throw new Error('Не удалось загрузить календарь рун');
-
-      const pair = resolvePair(runes as RuneRow[], birthDate, birthTime);
+      const pair = resolvePair(runes as RuneRow[], date, time);
       if (!pair) throw new Error('Не удалось определить руны — проверь календарь в БД');
-
-      console.log('🔮', { md: birthDate.slice(5), hourNum: Number(birthTime.slice(0, 2)), period: pair.period.name, hour: pair.hour.name });
-
       const { data: lik, error: lErr } = await supabase
-        .from('archetypes')
-        .select('*')
-        .eq('rune_period_id', pair.period.id)
-        .eq('rune_hour_id', pair.hour.id)
-        .single();
+        .from('archetypes').select('*')
+        .eq('rune_period_id', pair.period.id).eq('rune_hour_id', pair.hour.id).single();
       if (lErr || !lik) throw new Error('Лик не найден в книге');
-
       setResult({ period: pair.period, hour: pair.hour, lik: lik as Lik });
       platform.hapticFeedback('medium');
     } catch (e) {
@@ -108,7 +118,97 @@ export const Archetype: React.FC<ArchetypeProps> = () => {
     }
   };
 
+  useEffect(() => {
+    if (initial) {
+      (async () => {
+        const { data } = await supabase.from('runes').select('id, period_start, hour_start');
+        const p = (data ?? []).find((r: any) => r.id === initial.period);
+        const h = (data ?? []).find((r: any) => r.id === initial.hour);
+        const date = p?.period_start ? `1990-${p.period_start}` : '';
+        const time = h?.hour_start != null ? `${String(h.hour_start).padStart(2, '0')}:30` : '';
+        if (date && time) {
+          setBirthDate(date); setBirthTime(time);
+          runCalculate(date, time);
+        }
+      })();
+      return;
+    }
+    (async () => {
+      const { data } = await supabase.from('users').select('birth_date, birth_time').eq('id', userId).single();
+      if (data?.birth_date && data?.birth_time) {
+        const date = String(data.birth_date).slice(0, 10);
+        const time = String(data.birth_time).slice(0, 5);
+        setSaved({ date, time });
+        setBirthDate(date); setBirthTime(time);
+        runCalculate(date, time);
+      }
+    })();
+  }, [userId, initial]);
+
+  useEffect(() => {
+    if (!savedFlash) return;
+    const t = setTimeout(() => setSavedFlash(false), 2200);
+    return () => clearTimeout(t);
+  }, [savedFlash]);
+
+  useEffect(() => {
+    if (!shareMsg) return;
+    const t = setTimeout(() => setShareMsg(''), 2500);
+    return () => clearTimeout(t);
+  }, [shareMsg]);
+
+  const calculate = () => {
+    if (!birthDate || !birthTime) {
+      setError('Укажите дату и время рождения');
+      platform.hapticFeedback('rigid');
+      return;
+    }
+    runCalculate(birthDate, birthTime);
+  };
+
+  const saveBirth = async () => {
+    if (!birthDate || !birthTime) return;
+    setSavingBirth(true);
+    const { error: e } = await supabase.from('users')
+      .update({ birth_date: birthDate, birth_time: birthTime }).eq('id', userId);
+    setSavingBirth(false);
+    if (e) {
+      setError('Не удалось сохранить: ' + e.message);
+    } else {
+      setSaved({ date: birthDate, time: birthTime });
+      setSavedFlash(true);
+      platform.hapticFeedback('light');
+    }
+  };
+
+  const openSaved = () => {
+    if (!saved) return;
+    setBirthDate(saved.date); setBirthTime(saved.time);
+    runCalculate(saved.date, saved.time);
+  };
+
+  const share = async () => {
+    if (!result || sharing) return;
+    setSharing(true);
+    const l = result.lik;
+    const text = [
+      `📖 Книга Ликов · «${l.title}»`,
+      `${result.period.name} (${formatPeriod(result.period.period_start, result.period.period_end)}) + ${result.hour.name} (${formatHour(result.hour.hour_start)})`,
+      l.zodiac_sign ? `${l.zodiac_sign}, ${DEC_LABEL[l.zodiac_decan ?? 0]} декада · ${l.decan_ruler}` : '',
+      l.passphrase ?? '',
+      l.today_task ? `На сегодня: ${l.today_task}` : '',
+    ].filter(Boolean).join('\n');
+    try {
+      const channel = await shareText(text);
+      setShareMsg(shareLabel[channel]);
+    } catch {
+      setShareMsg('Не удалось поделиться');
+    }
+    setSharing(false);
+  };
+
   const c = result?.lik.content;
+  const raz = c?.stones_razbor;
 
   return (
     <div className="px-4 pt-4 pb-28 min-h-screen">
@@ -128,7 +228,7 @@ export const Archetype: React.FC<ArchetypeProps> = () => {
           <label className="flex items-center gap-2 text-xs uppercase tracking-wider font-medium mb-3" style={{ color: 'var(--tg-theme-hint-color)' }}>
             <Calendar size={14} /> Дата рождения
           </label>
-          <input type="date" value={birthDate} onChange={e => setBirthDate(e.target.value)}
+          <input type="date" value={birthDate} onChange={(e) => setBirthDate(e.target.value)}
             className="w-full bg-transparent text-base focus:outline-none" style={{ color: 'var(--tg-theme-text-color)' }} />
         </div>
 
@@ -136,12 +236,12 @@ export const Archetype: React.FC<ArchetypeProps> = () => {
           <label className="flex items-center gap-2 text-xs uppercase tracking-wider font-medium mb-3" style={{ color: 'var(--tg-theme-hint-color)' }}>
             <Clock size={14} /> Время рождения
           </label>
-          <input type="time" value={birthTime} onChange={e => setBirthTime(e.target.value)}
+          <input type="time" value={birthTime} onChange={(e) => setBirthTime(e.target.value)}
             className="w-full bg-transparent text-base focus:outline-none" style={{ color: 'var(--tg-theme-text-color)' }} />
         </div>
 
         <div className="grid grid-cols-2 gap-2">
-          {(['female', 'male'] as const).map(g => (
+          {(['female', 'male'] as const).map((g) => (
             <button key={g} onClick={() => { setGender(g); platform.hapticFeedback('light'); }}
               className="glass-card py-3 text-sm font-medium transition-all"
               style={{
@@ -152,6 +252,20 @@ export const Archetype: React.FC<ArchetypeProps> = () => {
               {g === 'female' ? 'Женский лик' : 'Мужской лик'}
             </button>
           ))}
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <button onClick={saveBirth} disabled={savingBirth || !birthDate || !birthTime}
+            className="glass-card py-3 text-xs font-medium flex items-center justify-center gap-2 disabled:opacity-50"
+            style={{ color: savedFlash ? '#34d399' : 'var(--tg-theme-text-color)' }}>
+            {savingBirth ? <Loader2 size={14} className="animate-spin" /> : savedFlash ? <Check size={14} /> : <BookmarkPlus size={14} />}
+            {savedFlash ? 'Сохранено' : 'Сохранить как мой'}
+          </button>
+          <button onClick={openSaved} disabled={!saved}
+            className="glass-card py-3 text-xs font-medium flex items-center justify-center gap-2 disabled:opacity-40"
+            style={{ color: 'var(--accent)' }}>
+            <BookmarkCheck size={14} /> Мой лик
+          </button>
         </div>
 
         {error && (
@@ -179,11 +293,13 @@ export const Archetype: React.FC<ArchetypeProps> = () => {
         {result && (
           <motion.div key={result.lik.id + gender} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="space-y-4">
             <div className="grid grid-cols-2 gap-3">
-              {[{ label: 'Руна периода', r: result.period }, { label: 'Руна часа', r: result.hour }].map(({ label, r }) => (
+              {[{ label: 'Руна периода', r: result.period, sub: formatPeriod(result.period.period_start, result.period.period_end) },
+                { label: 'Руна часа', r: result.hour, sub: formatHour(result.hour.hour_start) }].map(({ label, r, sub }) => (
                 <div key={label} className="glass-card p-4 text-center">
                   <div className="text-[10px] uppercase tracking-wider font-medium mb-2" style={{ color: 'var(--tg-theme-hint-color)' }}>{label}</div>
                   <div className="text-3xl rune-symbol mb-1">{r.symbol}</div>
                   <div className="text-sm font-bold" style={{ color: 'var(--accent)' }}>{r.name}</div>
+                  <div className="text-[10px] mt-1" style={{ color: 'var(--tg-theme-hint-color)' }}>{sub}</div>
                 </div>
               ))}
             </div>
@@ -195,9 +311,17 @@ export const Archetype: React.FC<ArchetypeProps> = () => {
             )}
 
             <div className="glass-card p-6" style={{ background: 'linear-gradient(135deg, rgba(212,165,116,0.1), rgba(107,78,155,0.08))', border: '1px solid rgba(212,165,116,0.3)' }}>
-              <div className="text-xs uppercase tracking-wider font-medium mb-2" style={{ color: 'var(--accent)' }}>
-                {gender === 'female' ? 'Женский лик' : 'Мужской лик · зеркало'}
+              <div className="flex items-start justify-between gap-3 mb-2">
+                <div className="text-xs uppercase tracking-wider font-medium" style={{ color: 'var(--accent)' }}>
+                  {gender === 'female' ? 'Женский лик' : 'Мужской лик · зеркало'}
+                </div>
+                <button onClick={share} disabled={sharing} aria-label="Поделиться ликом"
+                  className="w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0 -mt-1"
+                  style={{ background: 'rgba(125,211,252,0.12)' }}>
+                  {sharing ? <Loader2 size={15} className="animate-spin" style={{ color: '#7dd3fc' }} /> : <Share2 size={15} style={{ color: '#7dd3fc' }} />}
+                </button>
               </div>
+              {shareMsg && <div className="text-[11px] mb-2" style={{ color: '#34d399' }}>{shareMsg}</div>}
               <h2 className="text-2xl font-bold gradient-text mb-3">«{result.lik.title}»</h2>
               {gender === 'female' && c?.archetype
                 ? c.archetype.split('\n').filter(Boolean).map((p, i) => (
@@ -222,6 +346,18 @@ export const Archetype: React.FC<ArchetypeProps> = () => {
                 )}
               </>
             )}
+
+            {raz && (raz.main?.length || raz.decan?.length || raz.metals?.length || raz.caution?.length) ? (
+              <div className="glass-card p-5 space-y-2">
+                <div className="flex items-center gap-2 text-xs uppercase tracking-wider font-medium mb-1" style={{ color: 'var(--accent)' }}>
+                  <Gem size={14} /> Каменный ключ разбора
+                </div>
+                <StoneGroup label="главные" items={raz.main} color="#d4a574" />
+                <StoneGroup label="декада" items={raz.decan} color="#b9a3e3" />
+                <StoneGroup label="металлы" items={raz.metals} color="#7dd3fc" />
+                <StoneGroup label="осторожно" items={raz.caution} color="#ef4444" />
+              </div>
+            ) : null}
 
             {c?.nakaz && (
               <div className="glass-card p-5">
