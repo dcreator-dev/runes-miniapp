@@ -1,353 +1,253 @@
-import React, { useState, useEffect } from 'react';
-import { motion } from 'framer-motion';
-import { User, Calendar, Clock, Info, X } from 'lucide-react';
+import React, { useState } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { User, Clock, Calendar, Sparkles, AlertCircle, Gem, Quote, ScrollText } from 'lucide-react';
 import { usePlatform } from '../hooks/usePlatform';
+import { supabase } from '../lib/supabase';
+import { resolvePair, type RuneRow } from '../utils/runeCalendar';
 
-export const Archetype: React.FC = () => {
+interface ArchetypeProps { userId: string; }
+
+interface Lik {
+  id: number; title: string; description: string;
+  content: {
+    archetype?: string;
+    foundation?: { subtitle: string | null; lines: string[] };
+    soul?: { subtitle: string | null; lines: string[] };
+    conflict?: { lines: string[]; stones: string | null };
+    superpower?: { subtitle: string | null; lines: string[]; stones: string | null };
+    shadow?: { lines: string[]; stones_stop: string | null };
+    relationships?: { lines: string[]; stones: string | null };
+    professions?: { bloom: string; tight: string };
+    nakaz?: string;
+  } | null;
+  mirror: string | null;
+  passphrase: string | null;
+  today_task: string | null;
+  zodiac_sign: string | null;
+  zodiac_decan: number | null;
+  decan_ruler: string | null;
+  keywords: string[] | null;
+}
+
+const DEC_LABEL: Record<number, string> = { 1: 'первая', 2: 'вторая', 3: 'третья' };
+
+const Section: React.FC<{
+  num?: string; title: string; subtitle?: string | null;
+  lines?: string[]; prose?: string;
+  stones?: string | null; stonesLabel?: string;
+}> = ({ num, title, subtitle, lines, prose, stones, stonesLabel = 'Каменный ключ' }) => (
+  <div className="glass-card p-5">
+    <div className="text-xs uppercase tracking-wider font-medium mb-1" style={{ color: 'var(--accent)' }}>
+      {num ? `${num}. ` : ''}{title}
+    </div>
+    {subtitle && (
+      <div className="text-sm font-semibold mb-3" style={{ color: 'var(--tg-theme-text-color)' }}>«{subtitle}»</div>
+    )}
+    {prose && prose.split('\n').filter(Boolean).map((p, i) => (
+      <p key={i} className="text-sm leading-relaxed mb-2" style={{ color: 'var(--tg-theme-text-color)', opacity: 0.9 }}>{p}</p>
+    ))}
+    {lines && lines.length > 0 && (
+      <ul className="space-y-2">
+        {lines.map((l, i) => (
+          <li key={i} className="text-sm leading-relaxed flex gap-2" style={{ color: 'var(--tg-theme-text-color)', opacity: 0.9 }}>
+            <span style={{ color: 'var(--accent)' }}>·</span><span>{l}</span>
+          </li>
+        ))}
+      </ul>
+    )}
+    {stones && (
+      <div className="mt-3 flex items-start gap-2 text-xs leading-relaxed" style={{ color: 'var(--accent)' }}>
+        <Gem size={13} className="mt-0.5 flex-shrink-0" />
+        <span><span className="font-semibold">{stonesLabel}:</span> {stones}</span>
+      </div>
+    )}
+  </div>
+);
+
+export const Archetype: React.FC<ArchetypeProps> = () => {
   const platform = usePlatform();
-  
-  // Состояние формы
   const [birthDate, setBirthDate] = useState('');
   const [birthTime, setBirthTime] = useState('');
-  const [hourMode, setHourMode] = useState<'now' | 'custom'>('now');
-  const [customHourDate, setCustomHourDate] = useState('');
-  const [customHourTime, setCustomHourTime] = useState('');
-  
-  // Состояние результата
-  const [result, setResult] = useState<any>(null);
-  const [showInfo, setShowInfo] = useState(false);
+  const [gender, setGender] = useState<'female' | 'male'>('female');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [result, setResult] = useState<{ period: RuneRow; hour: RuneRow; lik: Lik } | null>(null);
 
-  // При монтировании пытаемся получить дату рождения из Telegram
-  useEffect(() => {
-    const user = platform.getUser();
-    // Пока Telegram не отдаёт birthDate, но когда подключим бэкенд — подставим
-    if (user?.birthDate) {
-      setBirthDate(user.birthDate);
-    }
-  }, [platform]);
-
-  const handleCalculate = () => {
-    if (!birthDate) {
-      platform.showAlert('Укажите дату рождения');
+  const calculate = async () => {
+    if (!birthDate || !birthTime) {
+      setError('Укажите дату и время рождения');
       platform.hapticFeedback('rigid');
       return;
     }
+    setLoading(true); setError(''); setResult(null);
+    try {
+      const { data: runes, error: rErr } = await supabase
+        .from('runes')
+        .select('id, name, symbol, period_start, period_end, hour_start');
+      if (rErr || !runes) throw new Error('Не удалось загрузить календарь рун');
 
-    platform.hapticFeedback('medium');
-    
-    // TODO: Реальная логика будет на Этапе 3 (576 архетипов)
-    // Пока показываем красивый placeholder
-    setResult({
-      periodRune: { symbol: 'ᚠ', name: 'Феху', meaning: 'Богатство и достаток' },
-      hourRune: birthTime 
-        ? { symbol: 'ᚢ', name: 'Уруз', meaning: 'Сила и энергия' } 
-        : null,
-      archetype: {
-        title: 'Хранитель Изобилия',
-        description: 'Ваш архетип сочетает энергию материального процветания с жизненной силой. Вы способны притягивать ресурсы и превращать идеи в реальность.',
-        keywords: ['Изобилие', 'Сила', 'Ресурсы', 'Творчество']
-      }
-    });
+      const pair = resolvePair(runes as RuneRow[], birthDate, birthTime);
+      if (!pair) throw new Error('Не удалось определить руны — проверь календарь в БД');
+
+      console.log('🔮', { md: birthDate.slice(5), hourNum: Number(birthTime.slice(0, 2)), period: pair.period.name, hour: pair.hour.name });
+
+      const { data: lik, error: lErr } = await supabase
+        .from('archetypes')
+        .select('*')
+        .eq('rune_period_id', pair.period.id)
+        .eq('rune_hour_id', pair.hour.id)
+        .single();
+      if (lErr || !lik) throw new Error('Лик не найден в книге');
+
+      setResult({ period: pair.period, hour: pair.hour, lik: lik as Lik });
+      platform.hapticFeedback('medium');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Ошибка расчёта');
+    } finally {
+      setLoading(false);
+    }
   };
 
-  const reset = () => {
-    setResult(null);
-    platform.hapticFeedback('light');
-  };
+  const c = result?.lik.content;
 
   return (
     <div className="px-4 pt-4 pb-28 min-h-screen">
-      {/* Заголовок */}
-      <motion.div
-        initial={{ opacity: 0, y: -20 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="mb-6"
-      >
-        <div className="flex items-center justify-between mb-2">
-          <div className="flex items-center gap-2">
-            <User size={20} style={{ color: 'var(--accent)' }} />
-            <span className="text-xs uppercase tracking-widest font-medium" style={{ color: 'var(--accent)' }}>
-              Руны Футарка
-            </span>
-          </div>
-          <button
-            onClick={() => {
-              setShowInfo(true);
-              platform.hapticFeedback('light');
-            }}
-            className="w-8 h-8 rounded-full flex items-center justify-center"
-            style={{ background: 'rgba(255, 255, 255, 0.05)' }}
-          >
-            <Info size={16} style={{ color: 'var(--tg-theme-hint-color)' }} />
-          </button>
+      <motion.div initial={{ opacity: 0, y: -20 }} animate={{ opacity: 1, y: 0 }} className="mb-6">
+        <div className="flex items-center gap-2 mb-2">
+          <User size={20} style={{ color: 'var(--accent)' }} />
+          <span className="text-xs uppercase tracking-widest font-medium" style={{ color: 'var(--accent)' }}>Книга Ликов</span>
         </div>
-        <h1 className="text-3xl font-bold gradient-text mb-2">
-          Ваш архетип
-        </h1>
+        <h1 className="text-3xl font-bold gradient-text mb-2">Архетип</h1>
         <p className="text-sm" style={{ color: 'var(--tg-theme-hint-color)' }}>
-          Руна периода и руна часа рождения
+          Кто ты в свой час: руна периода, руна часа и твоё небо
         </p>
       </motion.div>
 
-      {!result ? (
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="space-y-5"
-        >
-          {/* Дата рождения */}
-          <div className="glass-card p-5">
-            <label className="flex items-center gap-2 text-xs uppercase tracking-wider font-medium mb-3" style={{ color: 'var(--tg-theme-hint-color)' }}>
-              <Calendar size={14} />
-              Дата рождения
-            </label>
-            <input
-              type="date"
-              value={birthDate}
-              onChange={(e) => setBirthDate(e.target.value)}
-              max={new Date().toISOString().split('T')[0]}
-              className="w-full bg-transparent text-lg font-medium focus:outline-none py-2"
-              style={{ color: 'var(--tg-theme-text-color)' }}
-            />
-          </div>
+      <div className="space-y-4 mb-6">
+        <div className="glass-card p-5">
+          <label className="flex items-center gap-2 text-xs uppercase tracking-wider font-medium mb-3" style={{ color: 'var(--tg-theme-hint-color)' }}>
+            <Calendar size={14} /> Дата рождения
+          </label>
+          <input type="date" value={birthDate} onChange={e => setBirthDate(e.target.value)}
+            className="w-full bg-transparent text-base focus:outline-none" style={{ color: 'var(--tg-theme-text-color)' }} />
+        </div>
 
-          {/* Время рождения */}
-          <div className="glass-card p-5">
-            <label className="flex items-center gap-2 text-xs uppercase tracking-wider font-medium mb-3" style={{ color: 'var(--tg-theme-hint-color)' }}>
-              <Clock size={14} />
-              Время рождения
-            </label>
-            <input
-              type="time"
-              value={birthTime}
-              onChange={(e) => setBirthTime(e.target.value)}
-              className="w-full bg-transparent text-lg font-medium focus:outline-none py-2"
-              style={{ color: 'var(--tg-theme-text-color)' }}
-            />
-            <p className="text-xs mt-2 leading-relaxed" style={{ color: 'var(--tg-theme-hint-color)' }}>
-              Если время неизвестно — оставьте пустым. Покажу архетип только по руне периода.
-            </p>
-          </div>
+        <div className="glass-card p-5">
+          <label className="flex items-center gap-2 text-xs uppercase tracking-wider font-medium mb-3" style={{ color: 'var(--tg-theme-hint-color)' }}>
+            <Clock size={14} /> Время рождения
+          </label>
+          <input type="time" value={birthTime} onChange={e => setBirthTime(e.target.value)}
+            className="w-full bg-transparent text-base focus:outline-none" style={{ color: 'var(--tg-theme-text-color)' }} />
+        </div>
 
-          {/* Энергия часа */}
-          <div className="glass-card p-5">
-            <label className="text-xs uppercase tracking-wider font-medium mb-3 block" style={{ color: 'var(--tg-theme-hint-color)' }}>
-              Энергия часа — на какой момент?
-            </label>
-            <div className="grid grid-cols-2 gap-2 mb-4">
-              <button
-                onClick={() => {
-                  setHourMode('now');
-                  platform.hapticFeedback('light');
-                }}
-                className="py-3 rounded-xl text-sm font-medium transition-all"
-                style={{
-                  background: hourMode === 'now' 
-                    ? 'linear-gradient(135deg, rgba(212, 165, 116, 0.15), rgba(107, 78, 155, 0.1))'
-                    : 'rgba(255, 255, 255, 0.03)',
-                  color: hourMode === 'now' ? 'var(--accent)' : 'var(--tg-theme-text-color)',
-                  border: hourMode === 'now' ? '1px solid rgba(212, 165, 116, 0.3)' : '1px solid transparent'
-                }}
-              >
-                Сейчас
-              </button>
-              <button
-                onClick={() => {
-                  setHourMode('custom');
-                  platform.hapticFeedback('light');
-                }}
-                className="py-3 rounded-xl text-sm font-medium transition-all"
-                style={{
-                  background: hourMode === 'custom' 
-                    ? 'linear-gradient(135deg, rgba(212, 165, 116, 0.15), rgba(107, 78, 155, 0.1))'
-                    : 'rgba(255, 255, 255, 0.03)',
-                  color: hourMode === 'custom' ? 'var(--accent)' : 'var(--tg-theme-text-color)',
-                  border: hourMode === 'custom' ? '1px solid rgba(212, 165, 116, 0.3)' : '1px solid transparent'
-                }}
-              >
-                Выбрать дату и время
-              </button>
-            </div>
+        <div className="grid grid-cols-2 gap-2">
+          {(['female', 'male'] as const).map(g => (
+            <button key={g} onClick={() => { setGender(g); platform.hapticFeedback('light'); }}
+              className="glass-card py-3 text-sm font-medium transition-all"
+              style={{
+                color: gender === g ? 'var(--accent)' : 'var(--tg-theme-text-color)',
+                borderColor: gender === g ? 'rgba(212,165,116,0.4)' : undefined,
+                background: gender === g ? 'linear-gradient(135deg, rgba(212,165,116,0.15), rgba(107,78,155,0.1))' : undefined,
+              }}>
+              {g === 'female' ? 'Женский лик' : 'Мужской лик'}
+            </button>
+          ))}
+        </div>
 
-            {hourMode === 'custom' && (
-              <motion.div
-                initial={{ opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: 'auto' }}
-                exit={{ opacity: 0, height: 0 }}
-                className="space-y-3"
-              >
-                <input
-                  type="date"
-                  value={customHourDate}
-                  onChange={(e) => setCustomHourDate(e.target.value)}
-                  className="w-full bg-transparent text-sm focus:outline-none py-2 border-b"
-                  style={{ color: 'var(--tg-theme-text-color)', borderColor: 'var(--card-border)' }}
-                  placeholder="Дата"
-                />
-                <input
-                  type="time"
-                  value={customHourTime}
-                  onChange={(e) => setCustomHourTime(e.target.value)}
-                  className="w-full bg-transparent text-sm focus:outline-none py-2 border-b"
-                  style={{ color: 'var(--tg-theme-text-color)', borderColor: 'var(--card-border)' }}
-                  placeholder="Время"
-                />
-              </motion.div>
-            )}
-          </div>
+        {error && (
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="glass-card p-4 flex items-center gap-2"
+            style={{ borderColor: 'rgba(239,68,68,0.5)' }}>
+            <AlertCircle size={16} style={{ color: '#ef4444' }} />
+            <p className="text-sm" style={{ color: '#ef4444' }}>{error}</p>
+          </motion.div>
+        )}
 
-          {/* Кнопка расчёта */}
-          <motion.button
-            whileTap={{ scale: 0.97 }}
-            onClick={handleCalculate}
-            className="w-full py-5 rounded-2xl font-semibold text-base"
-            style={{
-              background: 'linear-gradient(135deg, var(--accent), #b8864f)',
-              color: 'var(--tg-theme-button-text-color)',
-              boxShadow: '0 8px 24px rgba(212, 165, 116, 0.3)'
-            }}
-          >
-            Узнать архетип
-          </motion.button>
+        <motion.button whileTap={{ scale: 0.97 }} onClick={calculate} disabled={loading}
+          className="w-full py-5 rounded-2xl font-semibold text-base disabled:opacity-70"
+          style={{ background: 'linear-gradient(135deg, var(--accent), #b8864f)', color: 'var(--tg-theme-button-text-color)', boxShadow: '0 8px 24px rgba(212,165,116,0.3)' }}>
+          {loading ? (
+            <span className="flex items-center justify-center gap-2">
+              <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" /> Ищем лик...
+            </span>
+          ) : (
+            <span className="flex items-center justify-center gap-2"><Sparkles size={18} /> Открыть лик</span>
+          )}
+        </motion.button>
+      </div>
 
-          {/* Информационный блок */}
-          <div 
-            className="glass-card p-4"
-            style={{
-              background: 'linear-gradient(135deg, rgba(107, 78, 155, 0.08), rgba(212, 165, 116, 0.05))'
-            }}
-          >
-            <p className="text-xs leading-relaxed" style={{ color: 'var(--tg-theme-text-color)', opacity: 0.8 }}>
-              Год делится на 24 периода по рунам Футарка, а сутки — на 24 часа. Руна вашего периода рождения и руна часа вместе дают один из <span className="font-semibold" style={{ color: 'var(--accent)' }}>576 архетипов</span>.
-            </p>
-          </div>
-        </motion.div>
-      ) : (
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="space-y-5"
-        >
-          {/* Ваши руны */}
-          <div className="glass-card p-6">
-            <div className="text-xs uppercase tracking-wider font-medium mb-4 text-center" style={{ color: 'var(--tg-theme-hint-color)' }}>
-              Ваши руны
-            </div>
-            <div className="flex items-center justify-center gap-4">
-              <div className="text-center">
-                <div className="text-5xl rune-symbol mb-2">{result.periodRune.symbol}</div>
-                <div className="text-xs" style={{ color: 'var(--tg-theme-hint-color)' }}>Период</div>
-                <div className="text-sm font-medium mt-1">{result.periodRune.name}</div>
-              </div>
-              {result.hourRune && (
-                <>
-                  <div className="text-2xl rune-symbol opacity-50">+</div>
-                  <div className="text-center">
-                    <div className="text-5xl rune-symbol mb-2">{result.hourRune.symbol}</div>
-                    <div className="text-xs" style={{ color: 'var(--tg-theme-hint-color)' }}>Час</div>
-                    <div className="text-sm font-medium mt-1">{result.hourRune.name}</div>
-                  </div>
-                </>
-              )}
-            </div>
-          </div>
-
-          {/* Архетип */}
-          <div 
-            className="glass-card p-6"
-            style={{
-              background: 'linear-gradient(135deg, rgba(212, 165, 116, 0.1), rgba(107, 78, 155, 0.08))',
-              borderColor: 'rgba(212, 165, 116, 0.3)'
-            }}
-          >
-            <div className="text-xs uppercase tracking-wider font-medium mb-2" style={{ color: 'var(--accent)' }}>
-              Ваш архетип
-            </div>
-            <h2 className="text-2xl font-bold gradient-text mb-4">
-              {result.archetype.title}
-            </h2>
-            <p className="text-sm leading-relaxed mb-5" style={{ color: 'var(--tg-theme-text-color)', opacity: 0.9 }}>
-              {result.archetype.description}
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {result.archetype.keywords.map((kw: string, i: number) => (
-                <span
-                  key={i}
-                  className="px-3 py-1 rounded-full text-xs font-medium"
-                  style={{
-                    background: 'rgba(212, 165, 116, 0.15)',
-                    color: 'var(--accent)',
-                    border: '1px solid rgba(212, 165, 116, 0.3)'
-                  }}
-                >
-                  {kw}
-                </span>
+      <AnimatePresence mode="wait">
+        {result && (
+          <motion.div key={result.lik.id + gender} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="space-y-4">
+            <div className="grid grid-cols-2 gap-3">
+              {[{ label: 'Руна периода', r: result.period }, { label: 'Руна часа', r: result.hour }].map(({ label, r }) => (
+                <div key={label} className="glass-card p-4 text-center">
+                  <div className="text-[10px] uppercase tracking-wider font-medium mb-2" style={{ color: 'var(--tg-theme-hint-color)' }}>{label}</div>
+                  <div className="text-3xl rune-symbol mb-1">{r.symbol}</div>
+                  <div className="text-sm font-bold" style={{ color: 'var(--accent)' }}>{r.name}</div>
+                </div>
               ))}
             </div>
-          </div>
 
-          {/* Кнопка сброса */}
-          <button
-            onClick={reset}
-            className="w-full py-4 glass-card font-medium text-sm"
-            style={{ color: 'var(--tg-theme-text-color)' }}
-          >
-            Рассчитать заново
-          </button>
-        </motion.div>
-      )}
+            {result.lik.zodiac_sign && (
+              <p className="text-center text-xs" style={{ color: 'var(--tg-theme-hint-color)' }}>
+                {result.lik.zodiac_sign}, {DEC_LABEL[result.lik.zodiac_decan ?? 0]} декада · управитель {result.lik.decan_ruler}
+              </p>
+            )}
 
-      {/* Info-модалка */}
-      {showInfo && (
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          onClick={() => setShowInfo(false)}
-          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end"
-        >
-          <motion.div
-            initial={{ y: '100%' }}
-            animate={{ y: 0 }}
-            onClick={(e) => e.stopPropagation()}
-            className="w-full glass-card rounded-t-3xl p-6"
-            style={{
-              background: 'linear-gradient(135deg, rgba(30, 30, 40, 0.98), rgba(20, 20, 28, 0.98))'
-            }}
-          >
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-xl font-bold gradient-text">Как это работает</h3>
-              <button
-                onClick={() => setShowInfo(false)}
-                className="w-8 h-8 rounded-full flex items-center justify-center"
-                style={{ background: 'rgba(255, 255, 255, 0.05)' }}
-              >
-                <X size={18} style={{ color: 'var(--tg-theme-hint-color)' }} />
-              </button>
+            <div className="glass-card p-6" style={{ background: 'linear-gradient(135deg, rgba(212,165,116,0.1), rgba(107,78,155,0.08))', border: '1px solid rgba(212,165,116,0.3)' }}>
+              <div className="text-xs uppercase tracking-wider font-medium mb-2" style={{ color: 'var(--accent)' }}>
+                {gender === 'female' ? 'Женский лик' : 'Мужской лик · зеркало'}
+              </div>
+              <h2 className="text-2xl font-bold gradient-text mb-3">«{result.lik.title}»</h2>
+              {gender === 'female' && c?.archetype
+                ? c.archetype.split('\n').filter(Boolean).map((p, i) => (
+                    <p key={i} className="text-sm leading-relaxed mb-2" style={{ color: 'var(--tg-theme-text-color)', opacity: 0.9 }}>{p}</p>
+                  ))
+                : gender === 'male' && result.lik.mirror
+                  ? <p className="text-sm leading-relaxed" style={{ color: 'var(--tg-theme-text-color)', opacity: 0.9 }}>{result.lik.mirror}</p>
+                  : <p className="text-sm" style={{ color: 'var(--tg-theme-text-color)' }}>{result.lik.description}</p>}
             </div>
-            <div className="space-y-3 text-sm" style={{ color: 'var(--tg-theme-text-color)' }}>
-              <p>
-                <span className="font-semibold" style={{ color: 'var(--accent)' }}>Руна периода</span> — год делится на 24 периода по ~15 дней. Каждый период соответствует одной из 24 рун Футарка.
-              </p>
-              <p>
-                <span className="font-semibold" style={{ color: 'var(--accent)' }}>Руна часа</span> — сутки делятся на 24 часа, каждый под управлением своей руны.
-              </p>
-              <p>
-                <span className="font-semibold" style={{ color: 'var(--accent)' }}>Архетип</span> — комбинация двух рун даёт один из 576 уникальных архетипов, описывающих вашу суть.
-              </p>
-            </div>
-            <button
-              onClick={() => setShowInfo(false)}
-              className="w-full mt-5 py-3 rounded-xl font-medium text-sm"
-              style={{
-                background: 'rgba(212, 165, 116, 0.15)',
-                color: 'var(--accent)'
-              }}
-            >
-              Понятно
-            </button>
+
+            {gender === 'female' && c && (
+              <>
+                <Section num="1" title="Фундамент" subtitle={c.foundation?.subtitle} lines={c.foundation?.lines} />
+                <Section num="2" title="Душа и воля" subtitle={c.soul?.subtitle} lines={c.soul?.lines} />
+                <Section num="3" title="Конфликт внутри" lines={c.conflict?.lines} stones={c.conflict?.stones} stonesLabel="Каменный ключ конфликта" />
+                <Section num="4" title="Суперсила" subtitle={c.superpower?.subtitle} lines={c.superpower?.lines} stones={c.superpower?.stones} stonesLabel="Каменный ключ силы" />
+                <Section num="5" title="Теневая сторона" lines={c.shadow?.lines} stones={c.shadow?.stones_stop} stonesLabel="Каменный стоп-лист" />
+                <Section num="6" title="Отношения" lines={c.relationships?.lines} stones={c.relationships?.stones} stonesLabel="Каменный ключ отношений" />
+                {(c.professions?.bloom || c.professions?.tight) && (
+                  <Section title="Профессии и среды"
+                    prose={[c.professions?.bloom && `Расцветает: ${c.professions.bloom}`, c.professions?.tight && `Тесно: ${c.professions.tight}`].filter(Boolean).join('\n')} />
+                )}
+              </>
+            )}
+
+            {c?.nakaz && (
+              <div className="glass-card p-5">
+                <div className="flex items-center gap-2 text-xs uppercase tracking-wider font-medium mb-3" style={{ color: 'var(--accent)' }}>
+                  <ScrollText size={14} /> 7. Наказ
+                </div>
+                <p className="text-sm leading-relaxed" style={{ color: 'var(--tg-theme-text-color)' }}>{c.nakaz}</p>
+              </div>
+            )}
+
+            {result.lik.passphrase && (
+              <div className="glass-card p-5 flex items-start gap-3">
+                <Quote size={16} className="mt-0.5 flex-shrink-0" style={{ color: 'var(--accent)' }} />
+                <p className="text-sm italic leading-relaxed" style={{ color: 'var(--tg-theme-text-color)' }}>{result.lik.passphrase}</p>
+              </div>
+            )}
+
+            {result.lik.today_task && (
+              <div className="glass-card p-5" style={{ borderColor: 'rgba(212,165,116,0.35)' }}>
+                <div className="text-xs uppercase tracking-wider font-medium mb-2" style={{ color: 'var(--accent)' }}>На сегодня</div>
+                <p className="text-sm leading-relaxed" style={{ color: 'var(--tg-theme-text-color)' }}>{result.lik.today_task}</p>
+              </div>
+            )}
           </motion.div>
-        </motion.div>
-      )}
+        )}
+      </AnimatePresence>
     </div>
   );
 };

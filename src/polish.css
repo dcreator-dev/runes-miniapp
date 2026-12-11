@@ -1,0 +1,60 @@
+/* ===== Общая визуальная полировка: скроллбары, фокус, выделение, нативные контролы ===== */
+:root {
+  color-scheme: dark;
+  --polish-gold: #d4a574;
+  --polish-purple: #6b4e9b;
+  --polish-ok: #34d399;
+  --polish-warn: #fbbf24;
+  --polish-bad: #ef4444;
+  --polish-info: #7dd3fc;
+}
+
+* { -webkit-tap-highlight-color: transparent; }
+
+::selection { background: rgba(212, 165, 116, 0.35); color: #fff8ec; }
+
+/* Скроллбар в языке приложения: золото → мистический пурпур */
+* { scrollbar-width: thin; scrollbar-color: rgba(212, 165, 116, 0.45) rgba(255, 255, 255, 0.05); }
+*::-webkit-scrollbar { width: 10px; height: 8px; }
+*::-webkit-scrollbar-track { background: rgba(255, 255, 255, 0.04); }
+*::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, rgba(212, 165, 116, 0.55), rgba(107, 78, 155, 0.55));
+  border-radius: 8px;
+  border: 2px solid rgba(11, 10, 16, 0.9);
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(180deg, rgba(212, 165, 116, 0.9), rgba(107, 78, 155, 0.9));
+}
+.h-scroll::-webkit-scrollbar { height: 5px; }
+.sheet-scroll::-webkit-scrollbar { width: 6px; }
+
+:focus-visible { outline: 2px solid rgba(212, 165, 116, 0.7); outline-offset: 2px; border-radius: 6px; }
+
+input[type='date'], input[type='time'] { color-scheme: dark; }
+input[type='checkbox'] { accent-color: var(--polish-gold); width: 16px; height: 16px; }
+
+select {
+  appearance: none;
+  background-image: linear-gradient(45deg, transparent 50%, rgba(212, 165, 116, 0.9) 50%),
+    linear-gradient(135deg, rgba(212, 165, 116, 0.9) 50%, transparent 50%);
+  background-position: calc(100% - 14px) 55%, calc(100% - 9px) 55%;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+}
+
+/* Скелетоны загрузки */
+@keyframes polish-shimmer { 0% { background-position: -400px 0; } 100% { background-position: 400px 0; } }
+.skeleton {
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.05) 25%, rgba(212, 165, 116, 0.12) 50%, rgba(255, 255, 255, 0.05) 75%);
+  background-size: 800px 100%;
+  animation: polish-shimmer 1.4s linear infinite;
+  border-radius: 12px;
+}
+
+/* Полоса жизни тоста с undo */
+@keyframes polish-toastbar { from { width: 100%; } to { width: 0%; } }
+.toast-bar { animation: polish-toastbar 6s linear forwards; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}

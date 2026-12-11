@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { PlatformContext } from './hooks/usePlatform';
 import { createAdapter } from './adapters';
@@ -7,47 +7,35 @@ import { Divination } from './pages/Divination';
 import { Archetype } from './pages/Archetype';
 import { Runes } from './pages/Runes';
 import { History } from './pages/History';
+import { SelfTest } from './pages/SelfTest';
 import { useAuth } from './hooks/useAuth';
 
-// ← НОВОЕ: внутренний компонент, который рендерится УЖЕ внутри Provider
 function AppContent() {
   const [activeTab, setActiveTab] = useState('divination');
   const { userId, loading } = useAuth();
+  const selfTest = useMemo(() => new URLSearchParams(window.location.search).has('selftest'), []);
 
-  useEffect(() => {
-    // Здесь adapter уже доступен через PlatformContext
-  }, []);
-
-  // Экран загрузки
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center">
         <div className="text-center">
           <div className="text-4xl rune-symbol mb-4 animate-pulse">ᚠ</div>
-          <p className="text-sm" style={{ color: 'var(--tg-theme-hint-color)' }}>
-            Загрузка...
-          </p>
+          <p className="text-sm" style={{ color: 'var(--tg-theme-hint-color)' }}>Загрузка...</p>
         </div>
       </div>
     );
   }
 
-  // Экран ошибки авторизации
   if (!userId) {
     return (
       <div className="min-h-screen flex items-center justify-center p-4">
         <div className="text-center">
           <div className="text-4xl rune-symbol mb-4">ᚦ</div>
-          <p className="text-lg mb-4" style={{ color: 'var(--tg-theme-text-color)' }}>
-            Не удалось авторизоваться
-          </p>
+          <p className="text-lg mb-4" style={{ color: 'var(--tg-theme-text-color)' }}>Не удалось авторизоваться</p>
           <button
             onClick={() => window.location.reload()}
             className="px-6 py-3 rounded-xl font-medium"
-            style={{
-              background: 'var(--tg-theme-button-color)',
-              color: 'var(--tg-theme-button-text-color)',
-            }}
+            style={{ background: 'var(--tg-theme-button-color)', color: 'var(--tg-theme-button-text-color)' }}
           >
             Попробовать снова
           </button>
@@ -55,6 +43,8 @@ function AppContent() {
       </div>
     );
   }
+
+  if (selfTest) return <SelfTest userId={userId} />;
 
   const renderPage = () => {
     switch (activeTab) {
@@ -89,7 +79,6 @@ function AppContent() {
   );
 }
 
-// ← НОВОЕ: главный компонент только создаёт Provider
 function App() {
   const [adapter] = useState(() => createAdapter());
 
