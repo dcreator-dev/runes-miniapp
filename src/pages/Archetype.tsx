@@ -2,13 +2,14 @@ import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   User, Clock, Calendar, Sparkles, AlertCircle, Gem, Quote, ScrollText,
-  Share2, BookmarkPlus, BookmarkCheck, Check, Loader2,
+  Share2, BookmarkPlus, BookmarkCheck, Check, Loader2, Copy,
 } from 'lucide-react';
 import { usePlatform } from '../hooks/usePlatform';
 import { supabase } from '../lib/supabase';
 import { resolvePair, type RuneRow } from '../utils/runeCalendar';
 import { DEC_LABEL, formatPeriod, formatHour } from '../lib/zodiac';
 import { shareText, shareLabel } from '../lib/share';
+
 
 interface ArchetypeProps {
   userId: string;
@@ -88,6 +89,35 @@ const StoneGroup: React.FC<{ label: string; items?: string[]; color: string }> =
     </div>
   ) : null;
 
+const formatLikForCopy = (
+  l: Lik, period: RuneRow, hour: RuneRow, gender: 'female' | 'male'
+): string => {
+  const c = gender === 'female' ? l.content : l.male_content;
+  const out: string[] = [];
+  out.push(`📖 Книга Ликов · «${l.title}»`);
+  out.push(`${gender === 'female' ? 'Женский' : 'Мужской'} лик`);
+  out.push(`${period.name} (${formatPeriod(period.period_start, period.period_end)}) + ${hour.name} (${formatHour(hour.hour_start)})`);
+  if (l.zodiac_sign) out.push(`${l.zodiac_sign}, ${DEC_LABEL[l.zodiac_decan ?? 0]} декада · ${l.decan_ruler}`);
+  out.push('');
+  if (c?.archetype) { out.push('Архетип'); out.push(c.archetype); out.push(''); }
+  const sec = (n: string, t: string, sub?: string | null, lines?: string[]) => {
+    out.push(`${n}. ${t}${sub ? ` «${sub}»` : ''}`);
+    if (lines) lines.forEach((x) => out.push(`— ${x}`));
+    out.push('');
+  };
+  if (c?.foundation) sec('1', 'Фундамент', c.foundation.subtitle, c.foundation.lines);
+  if (c?.soul) sec('2', 'Душа и воля', c.soul.subtitle, c.soul.lines);
+  if (c?.conflict) { sec('3', 'Конфликт внутри', null, c.conflict.lines); if (c.conflict.stones) { out.push(`Камни: ${c.conflict.stones}`); out.push(''); } }
+  if (c?.superpower) { sec('4', 'Суперсила', c.superpower.subtitle, c.superpower.lines); if (c.superpower.stones) { out.push(`Камни: ${c.superpower.stones}`); out.push(''); } }
+  if (c?.shadow) { sec('5', 'Теневая сторона', null, c.shadow.lines); if (c.shadow.stones_stop) { out.push(`Стоп-лист: ${c.shadow.stones_stop}`); out.push(''); } }
+  if (c?.relationships) { sec('6', 'Отношения', null, c.relationships.lines); if (c.relationships.stones) { out.push(`Камни: ${c.relationships.stones}`); out.push(''); } }
+  if (c?.professions?.bloom) { out.push('Профессии'); out.push(`Расцветает: ${c.professions.bloom}`); if (c.professions.tight) out.push(`Тесно: ${c.professions.tight}`); out.push(''); }
+  if (c?.nakaz) { out.push('7. Наказ'); out.push(c.nakaz); out.push(''); }
+  if (l.passphrase) { out.push(`Фраза-пароль: ${l.passphrase}`); out.push(''); }
+  if (l.today_task) out.push(`На сегодня: ${l.today_task}`);
+  return out.join('\n').trim();
+};
+
 export const Archetype: React.FC<ArchetypeProps> = ({ userId, initial }) => {
   const platform = usePlatform();
   const [birthDate, setBirthDate] = useState('');
@@ -101,6 +131,7 @@ export const Archetype: React.FC<ArchetypeProps> = ({ userId, initial }) => {
   const [savedFlash, setSavedFlash] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [shareMsg, setShareMsg] = useState('');
+  const [copied, setCopied] = useState(false);
 
   const runCalculate = async (date: string, time: string) => {
     setLoading(true); setError(''); setResult(null);
@@ -161,6 +192,12 @@ export const Archetype: React.FC<ArchetypeProps> = ({ userId, initial }) => {
     const t = setTimeout(() => setShareMsg(''), 2500);
     return () => clearTimeout(t);
   }, [shareMsg]);
+  
+  useEffect(() => {
+  if (!copied) return;
+  const t = setTimeout(() => setCopied(false), 2200);
+  return () => clearTimeout(t);
+}, [copied]);
 
   const calculate = () => {
     if (!birthDate || !birthTime) {
@@ -211,6 +248,18 @@ export const Archetype: React.FC<ArchetypeProps> = ({ userId, initial }) => {
     }
     setSharing(false);
   };
+  
+  const copyLik = async () => {
+	  if (!result) return;
+	  const text = formatLikForCopy(result.lik, result.period, result.hour, gender);
+	  try {
+		await navigator.clipboard.writeText(text);
+		setCopied(true);
+		platform.hapticFeedback('light');
+	  } catch {
+		setShareMsg('Браузер запретил буфер — используй Поделиться');
+	  }
+	};
 
   // Определяем какой контент показывать
   const activeContent = gender === 'female' ? result?.lik.content : result?.lik.male_content;
@@ -327,6 +376,13 @@ export const Archetype: React.FC<ArchetypeProps> = ({ userId, initial }) => {
                   style={{ background: 'rgba(125,211,252,0.12)' }}>
                   {sharing ? <Loader2 size={15} className="animate-spin" style={{ color: '#7dd3fc' }} /> : <Share2 size={15} style={{ color: '#7dd3fc' }} />}
                 </button>
+				<button onClick={copyLik} aria-label="Копировать текст"
+				  className="w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0 -mt-1"
+				  style={{ background: copied ? 'rgba(52,211,153,0.18)' : 'rgba(212,165,116,0.12)' }}>
+				  {copied
+					? <Check size={15} style={{ color: '#34d399' }} />
+					: <Copy size={15} style={{ color: 'var(--accent)' }} />}
+				</button>
               </div>
               {shareMsg && <div className="text-[11px] mb-2" style={{ color: '#34d399' }}>{shareMsg}</div>}
               <h2 className="text-2xl font-bold gradient-text mb-3">«{result.lik.title}»</h2>
