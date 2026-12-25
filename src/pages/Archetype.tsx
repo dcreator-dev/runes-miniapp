@@ -10,13 +10,14 @@ import { resolvePair, type RuneRow } from '../utils/runeCalendar';
 import { DEC_LABEL, formatPeriod, formatHour } from '../lib/zodiac';
 import { shareText, shareLabel } from '../lib/share';
 
-
 interface ArchetypeProps {
   userId: string;
   initial?: { period: number; hour: number } | null;
 }
 
-interface StonesRazbor { raw?: string; main?: string[]; decan?: string[]; metals?: string[]; caution?: string[]; }
+interface StonesRazbor {
+  raw?: string; main?: string[]; decan?: string[]; metals?: string[]; caution?: string[];
+}
 
 interface LikContent {
   archetype?: string;
@@ -32,7 +33,9 @@ interface LikContent {
 }
 
 interface Lik {
-  id: number; title: string; description: string;
+  id: number;
+  title: string;
+  description: string;
   content: LikContent | null;
   male_content: LikContent | null;
   mirror: string | null;
@@ -43,8 +46,6 @@ interface Lik {
   decan_ruler: string | null;
   keywords: string[] | null;
 }
-
-const DEC_LABEL: Record<number, string> = { 1: 'первая', 2: 'вторая', 3: 'третья' };
 
 const Section: React.FC<{
   num?: string; title: string; subtitle?: string | null;
@@ -111,7 +112,12 @@ const formatLikForCopy = (
   if (c?.superpower) { sec('4', 'Суперсила', c.superpower.subtitle, c.superpower.lines); if (c.superpower.stones) { out.push(`Камни: ${c.superpower.stones}`); out.push(''); } }
   if (c?.shadow) { sec('5', 'Теневая сторона', null, c.shadow.lines); if (c.shadow.stones_stop) { out.push(`Стоп-лист: ${c.shadow.stones_stop}`); out.push(''); } }
   if (c?.relationships) { sec('6', 'Отношения', null, c.relationships.lines); if (c.relationships.stones) { out.push(`Камни: ${c.relationships.stones}`); out.push(''); } }
-  if (c?.professions?.bloom) { out.push('Профессии'); out.push(`Расцветает: ${c.professions.bloom}`); if (c.professions.tight) out.push(`Тесно: ${c.professions.tight}`); out.push(''); }
+  if (c?.professions?.bloom) {
+    out.push('Профессии');
+    out.push(`Расцветает: ${c.professions.bloom}`);
+    if (c.professions.tight) out.push(`Тесно: ${c.professions.tight}`);
+    out.push('');
+  }
   if (c?.nakaz) { out.push('7. Наказ'); out.push(c.nakaz); out.push(''); }
   if (l.passphrase) { out.push(`Фраза-пароль: ${l.passphrase}`); out.push(''); }
   if (l.today_task) out.push(`На сегодня: ${l.today_task}`);
@@ -192,12 +198,12 @@ export const Archetype: React.FC<ArchetypeProps> = ({ userId, initial }) => {
     const t = setTimeout(() => setShareMsg(''), 2500);
     return () => clearTimeout(t);
   }, [shareMsg]);
-  
+
   useEffect(() => {
-  if (!copied) return;
-  const t = setTimeout(() => setCopied(false), 2200);
-  return () => clearTimeout(t);
-}, [copied]);
+    if (!copied) return;
+    const t = setTimeout(() => setCopied(false), 2200);
+    return () => clearTimeout(t);
+  }, [copied]);
 
   const calculate = () => {
     if (!birthDate || !birthTime) {
@@ -248,20 +254,19 @@ export const Archetype: React.FC<ArchetypeProps> = ({ userId, initial }) => {
     }
     setSharing(false);
   };
-  
-  const copyLik = async () => {
-	  if (!result) return;
-	  const text = formatLikForCopy(result.lik, result.period, result.hour, gender);
-	  try {
-		await navigator.clipboard.writeText(text);
-		setCopied(true);
-		platform.hapticFeedback('light');
-	  } catch {
-		setShareMsg('Браузер запретил буфер — используй Поделиться');
-	  }
-	};
 
-  // Определяем какой контент показывать
+  const copyLik = async () => {
+    if (!result) return;
+    const text = formatLikForCopy(result.lik, result.period, result.hour, gender);
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      platform.hapticFeedback('light');
+    } catch {
+      setShareMsg('Браузер запретил буфер — используй Поделиться');
+    }
+  };
+
   const activeContent = gender === 'female' ? result?.lik.content : result?.lik.male_content;
   const c = activeContent;
   const raz = c?.stones_razbor;
@@ -349,8 +354,10 @@ export const Archetype: React.FC<ArchetypeProps> = ({ userId, initial }) => {
         {result && (
           <motion.div key={result.lik.id + gender} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="space-y-4">
             <div className="grid grid-cols-2 gap-3">
-              {[{ label: 'Руна периода', r: result.period, sub: formatPeriod(result.period.period_start, result.period.period_end) },
-                { label: 'Руна часа', r: result.hour, sub: formatHour(result.hour.hour_start) }].map(({ label, r, sub }) => (
+              {[
+                { label: 'Руна периода', r: result.period, sub: formatPeriod(result.period.period_start, result.period.period_end) },
+                { label: 'Руна часа', r: result.hour, sub: formatHour(result.hour.hour_start) },
+              ].map(({ label, r, sub }) => (
                 <div key={label} className="glass-card p-4 text-center">
                   <div className="text-[10px] uppercase tracking-wider font-medium mb-2" style={{ color: 'var(--tg-theme-hint-color)' }}>{label}</div>
                   <div className="text-3xl rune-symbol mb-1">{r.symbol}</div>
@@ -371,18 +378,20 @@ export const Archetype: React.FC<ArchetypeProps> = ({ userId, initial }) => {
                 <div className="text-xs uppercase tracking-wider font-medium" style={{ color: 'var(--accent)' }}>
                   {gender === 'female' ? 'Женский лик' : 'Мужской лик'}
                 </div>
-                <button onClick={share} disabled={sharing} aria-label="Поделиться ликом"
-                  className="w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0 -mt-1"
-                  style={{ background: 'rgba(125,211,252,0.12)' }}>
-                  {sharing ? <Loader2 size={15} className="animate-spin" style={{ color: '#7dd3fc' }} /> : <Share2 size={15} style={{ color: '#7dd3fc' }} />}
-                </button>
-				<button onClick={copyLik} aria-label="Копировать текст"
-				  className="w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0 -mt-1"
-				  style={{ background: copied ? 'rgba(52,211,153,0.18)' : 'rgba(212,165,116,0.12)' }}>
-				  {copied
-					? <Check size={15} style={{ color: '#34d399' }} />
-					: <Copy size={15} style={{ color: 'var(--accent)' }} />}
-				</button>
+                <div className="flex items-center gap-2 flex-shrink-0 -mt-1">
+                  <button onClick={copyLik} aria-label="Копировать текст"
+                    className="w-9 h-9 rounded-full flex items-center justify-center"
+                    style={{ background: copied ? 'rgba(52,211,153,0.18)' : 'rgba(212,165,116,0.12)' }}>
+                    {copied
+                      ? <Check size={15} style={{ color: '#34d399' }} />
+                      : <Copy size={15} style={{ color: 'var(--accent)' }} />}
+                  </button>
+                  <button onClick={share} disabled={sharing} aria-label="Поделиться ликом"
+                    className="w-9 h-9 rounded-full flex items-center justify-center"
+                    style={{ background: 'rgba(125,211,252,0.12)' }}>
+                    {sharing ? <Loader2 size={15} className="animate-spin" style={{ color: '#7dd3fc' }} /> : <Share2 size={15} style={{ color: '#7dd3fc' }} />}
+                  </button>
+                </div>
               </div>
               {shareMsg && <div className="text-[11px] mb-2" style={{ color: '#34d399' }}>{shareMsg}</div>}
               <h2 className="text-2xl font-bold gradient-text mb-3">«{result.lik.title}»</h2>
