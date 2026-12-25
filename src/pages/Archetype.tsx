@@ -17,20 +17,23 @@ interface ArchetypeProps {
 
 interface StonesRazbor { raw?: string; main?: string[]; decan?: string[]; metals?: string[]; caution?: string[]; }
 
+interface LikContent {
+  archetype?: string;
+  foundation?: { subtitle: string | null; lines: string[] };
+  soul?: { subtitle: string | null; lines: string[] };
+  conflict?: { lines: string[]; stones: string | null };
+  superpower?: { subtitle: string | null; lines: string[]; stones: string | null };
+  shadow?: { lines: string[]; stones_stop: string | null };
+  relationships?: { lines: string[]; stones: string | null };
+  professions?: { bloom: string; tight: string };
+  nakaz?: string;
+  stones_razbor?: StonesRazbor | null;
+}
+
 interface Lik {
   id: number; title: string; description: string;
-  content: {
-    archetype?: string;
-    foundation?: { subtitle: string | null; lines: string[] };
-    soul?: { subtitle: string | null; lines: string[] };
-    conflict?: { lines: string[]; stones: string | null };
-    superpower?: { subtitle: string | null; lines: string[]; stones: string | null };
-    shadow?: { lines: string[]; stones_stop: string | null };
-    relationships?: { lines: string[]; stones: string | null };
-    professions?: { bloom: string; tight: string };
-    nakaz?: string;
-    stones_razbor?: StonesRazbor | null;
-  } | null;
+  content: LikContent | null;
+  male_content: LikContent | null;
   mirror: string | null;
   passphrase: string | null;
   today_task: string | null;
@@ -39,6 +42,8 @@ interface Lik {
   decan_ruler: string | null;
   keywords: string[] | null;
 }
+
+const DEC_LABEL: Record<number, string> = { 1: 'первая', 2: 'вторая', 3: 'третья' };
 
 const Section: React.FC<{
   num?: string; title: string; subtitle?: string | null;
@@ -207,7 +212,9 @@ export const Archetype: React.FC<ArchetypeProps> = ({ userId, initial }) => {
     setSharing(false);
   };
 
-  const c = result?.lik.content;
+  // Определяем какой контент показывать
+  const activeContent = gender === 'female' ? result?.lik.content : result?.lik.male_content;
+  const c = activeContent;
   const raz = c?.stones_razbor;
 
   return (
@@ -313,7 +320,7 @@ export const Archetype: React.FC<ArchetypeProps> = ({ userId, initial }) => {
             <div className="glass-card p-6" style={{ background: 'linear-gradient(135deg, rgba(212,165,116,0.1), rgba(107,78,155,0.08))', border: '1px solid rgba(212,165,116,0.3)' }}>
               <div className="flex items-start justify-between gap-3 mb-2">
                 <div className="text-xs uppercase tracking-wider font-medium" style={{ color: 'var(--accent)' }}>
-                  {gender === 'female' ? 'Женский лик' : 'Мужской лик · зеркало'}
+                  {gender === 'female' ? 'Женский лик' : 'Мужской лик'}
                 </div>
                 <button onClick={share} disabled={sharing} aria-label="Поделиться ликом"
                   className="w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0 -mt-1"
@@ -323,16 +330,14 @@ export const Archetype: React.FC<ArchetypeProps> = ({ userId, initial }) => {
               </div>
               {shareMsg && <div className="text-[11px] mb-2" style={{ color: '#34d399' }}>{shareMsg}</div>}
               <h2 className="text-2xl font-bold gradient-text mb-3">«{result.lik.title}»</h2>
-              {gender === 'female' && c?.archetype
+              {c?.archetype
                 ? c.archetype.split('\n').filter(Boolean).map((p, i) => (
                     <p key={i} className="text-sm leading-relaxed mb-2" style={{ color: 'var(--tg-theme-text-color)', opacity: 0.9 }}>{p}</p>
                   ))
-                : gender === 'male' && result.lik.mirror
-                  ? <p className="text-sm leading-relaxed" style={{ color: 'var(--tg-theme-text-color)', opacity: 0.9 }}>{result.lik.mirror}</p>
-                  : <p className="text-sm" style={{ color: 'var(--tg-theme-text-color)' }}>{result.lik.description}</p>}
+                : <p className="text-sm" style={{ color: 'var(--tg-theme-text-color)' }}>{result.lik.description}</p>}
             </div>
 
-            {gender === 'female' && c && (
+            {c && (
               <>
                 <Section num="1" title="Фундамент" subtitle={c.foundation?.subtitle} lines={c.foundation?.lines} />
                 <Section num="2" title="Душа и воля" subtitle={c.soul?.subtitle} lines={c.soul?.lines} />
