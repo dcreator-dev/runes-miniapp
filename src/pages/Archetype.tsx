@@ -147,15 +147,12 @@ export const Archetype: React.FC<ArchetypeProps> = ({ userId, initial }) => {
       if (rErr || !runes) throw new Error('Не удалось загрузить календарь рун');
       const pair = resolvePair(runes as RuneRow[], date, time);
       if (!pair) throw new Error('Не удалось определить руны — проверь календарь в БД');
-		const { data: lik, error: lErr } = await supabase
-		  .from('archetypes').select('*')
-		  .eq('rune_period_id', pair.period.id)
-		  .eq('rune_hour_id', pair.hour.id)
-		  .maybeSingle();
-		if (lErr) throw new Error('Supabase: ' + lErr.message);
-		if (!lik) throw new Error(
-		  `Нет строки в archetypes для пары ${pair.period.id}×${pair.hour.id}`
-		);
+      const { data: lik, error: lErr } = await supabase
+        .from('archetypes').select('*')
+        .eq('rune_period_id', pair.period.id).eq('rune_hour_id', pair.hour.id).single();
+      if (lErr || !lik) throw new Error('Лик не найден в книге');
+      setResult({ period: pair.period, hour: pair.hour, lik: lik as Lik });
+      platform.hapticFeedback('medium');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Ошибка расчёта');
     } finally {
